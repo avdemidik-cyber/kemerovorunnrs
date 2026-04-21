@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KemerovoRunnrs · Битва треков</title>
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Firebase Compat -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    <!-- Turf -->
+    <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background: linear-gradient(145deg, #0f172a 0%, #1e3a5f 100%);
+            color: #1e293b;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+        }
+        .app { max-width: 1400px; width: 100%; }
+        .header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 24px; flex-wrap: wrap; gap: 15px;
+        }
+        h1 {
+            font-weight: 700; font-size: 2.2rem;
+            background: linear-gradient(135deg, #fbbf24, #f97316);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            text-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .auth-panel { display: flex; gap: 12px; align-items: center; }
+        .user-info { background: rgba(255,255,255,0.9); padding: 8px 16px; border-radius: 40px; font-weight: 500; }
+        .btn {
+            background: white; border: 1px solid #e2e8f0; padding: 8px 20px;
+            border-radius: 40px; font-weight: 500; cursor: pointer; transition: all 0.2s;
+            font-size: 0.95rem; box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+        }
+        .btn-primary { background: #f97316; border-color: #f97316; color: white; }
+        .btn-primary:hover { background: #ea580c; }
+        .btn-outline { background: rgba(255,255,255,0.8); backdrop-filter: blur(4px); }
+        .btn-outline:hover { background: white; }
+        .btn-small {
+            padding: 4px 12px; font-size: 0.8rem; border-radius: 20px;
+            margin-left: 8px; background: #eef2ff; border: none; color: #2563eb;
+            cursor: pointer;
+        }
+        .btn-small:hover { background: #dbeafe; }
+        .main-grid { display: grid; grid-template-columns: 1fr 380px; gap: 24px; }
+        @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+        .card {
+            background: rgba(255,255,255,0.9); backdrop-filter: blur(8px);
+            border-radius: 24px; padding: 24px;
+            box-shadow: 0 15px 35px -10px rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.3);
+            margin-bottom: 24px;
+        }
+        .upload-area {
+            border: 2px dashed #cbd5e1; border-radius: 20px; padding: 30px 20px;
+            text-align: center; background: #fafcff; cursor: pointer; margin-bottom: 20px;
+        }
+        .upload-area:hover, .upload-area.dragover { border-color: #f97316; background: #fff7ed; }
+        .upload-area input { display: none; }
+        .upload-icon { font-size: 42px; margin-bottom: 12px; }
+        .area-value-large { font-size: 2.8rem; font-weight: 700; color: #0f172a; }
+        .map-container { height: 280px; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; margin-bottom: 16px; }
+        .map-container-large { height: 340px; }
+        #mapPreview, #mapAll { height: 100%; width: 100%; }
+        .error { background: #fee2e2; color: #b91c1c; padding: 12px 18px; border-radius: 16px; margin-top: 16px; }
+        .leaderboard {
+            background: rgba(255,255,255,0.9); backdrop-filter: blur(8px);
+            border-radius: 24px; padding: 20px;
+            border: 1px solid rgba(255,255,255,0.3);
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05);
+            margin-bottom: 24px;
+        }
+        .leaderboard h3 { font-size: 1.3rem; margin-bottom: 20px; color: #0f172a; }
+        .leaderboard-table { width: 100%; border-collapse: collapse; }
+        .leaderboard-table th {
+            text-align: left; padding-bottom: 12px; font-weight: 600; color: #475569;
+            font-size: 0.8rem; text-transform: uppercase; border-bottom: 1px solid #cbd5e1;
+        }
+        .leaderboard-table td { padding: 12px 0; border-bottom: 1px solid #e2e8f0; color: #1e293b; }
+        .badge {
+            background: #f97316; color: white; padding: 2px 10px;
+            border-radius: 30px; font-size: 0.75rem; font-weight: 600;
+        }
+        .modal {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.3); backdrop-filter: blur(4px);
+            display: flex; align-items: center; justify-content: center; z-index: 1000;
+        }
+        .modal-content {
+            background: white; padding: 28px; border-radius: 28px;
+            width: 100%; max-width: 400px;
+        }
+        .modal-input {
+            width: 100%; padding: 12px 16px; border: 1px solid #cbd5e1;
+            border-radius: 16px; margin-bottom: 16px; font-size: 1rem;
+        }
+        .flex { display: flex; gap: 10px; }
+        .text-sm { font-size: 0.9rem; color: #64748b; }
+        .events-feed {
+            background: rgba(255,255,255,0.9); backdrop-filter: blur(8px);
+            border-radius: 24px; padding: 20px;
+            border: 1px solid rgba(255,255,255,0.3);
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05);
+            max-height: 300px; overflow-y: auto;
+        }
+        .events-feed h3 { font-size: 1.1rem; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; color: #0f172a; }
+        .event-item {
+            padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 0.9rem;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .event-time { color: #64748b; font-size: 0.75rem; margin-right: 8px; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <div class="header">
+        <h1>🏃 KemerovoRunnrs</h1>
+        <div class="auth-panel" id="authPanel"></div>
+    </div>
+    <div class="main-grid">
+        <div>
+            <div class="card">
+                <div class="upload-area" id="dropZone">
+                    <div class="upload-icon">🗺️</div>
+                    <div style="font-weight: 600;">Загрузите GPX трек</div>
+                    <div class="text-sm">Перетащите или нажмите</div>
+                    <input type="file" id="fileInput" accept=".gpx,application/gpx+xml,text/xml" />
+                    <button class="btn btn-primary" style="margin-top: 18px;" onclick="document.getElementById('fileInput').click()">
+                        Выбрать файл
+                    </button>
+                </div>
+                <div id="resultBlock" style="display: none;">
+                    <div style="display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px;">
+                        <div>
+                            <div class="area-value-large" id="areaMain">—</div>
+                            <div class="text-sm" id="areaDetails"></div>
+                        </div>
+                        <span class="badge" id="trackStatus"></span>
+                    </div>
+                    <!-- Карта предпросмотра (с заливкой) -->
+                    <div class="map-container">
+                        <div id="mapPreview"></div>
+                    </div>
+                    <button class="btn btn-primary" id="saveTrackBtn" style="margin-top: 20px; width: 100%;" disabled>
+                        🔒 Войдите, чтобы сохранить
+                    </button>
+                </div>
+                <div id="errorBlock" class="error" style="display: none;"></div>
+            </div>
+            <!-- Общая карта (только контуры) -->
+            <div class="card">
+                <h3 style="margin-bottom: 16px;">🗺️ Все треки участников (контуры)</h3>
+                <div class="map-container map-container-large">
+                    <div id="mapAll"></div>
+                </div>
+                <p class="text-sm" style="margin-top: 8px;">Цвет контура — свой у каждого бегуна.</p>
+            </div>
+        </div>
+        <div>
+            <div class="leaderboard">
+                <h3>📊 Лидеры</h3>
+                <div id="leaderboardLoading">Загрузка...</div>
+                <table class="leaderboard-table" id="leaderboardTable" style="display: none;">
+                    <thead><tr><th>Участник</th><th>Площадь (км²)</th><th>Дистанция (км)</th><th>Треков</th></tr></thead>
+                    <tbody id="leaderboardBody"></tbody>
+                </table>
+                <div class="text-sm" style="margin-top: 16px; text-align: center;" id="leaderboardNote"></div>
+            </div>
+            <div class="events-feed">
+                <h3>📰 Лента событий</h3>
+                <div id="eventsList">Загрузка...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="authModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <h2 style="margin-bottom: 20px;" id="modalTitle">Вход</h2>
+        <input type="email" id="authEmail" placeholder="Email" class="modal-input">
+        <input type="password" id="authPassword" placeholder="Пароль" class="modal-input">
+        <div class="flex">
+            <button class="btn btn-primary" id="authActionBtn" style="flex:1;">Войти</button>
+            <button class="btn btn-outline" id="switchAuthModeBtn" style="flex:1;">Регистрация</button>
+        </div>
+        <button class="btn btn-outline" id="closeModalBtn" style="width:100%; margin-top: 12px;">Отмена</button>
+        <div id="authError" class="error" style="margin-top: 16px; display: none;"></div>
+    </div>
+</div>
+
+<script>
+    // ---------- КОНФИГУРАЦИЯ FIREBASE (замените на свою) ----------
+    const firebaseConfig = {
+        apiKey: "AIzaSyDTfu8gAsVrNS20PpCr9EfNJhjg3YYbL2g",
+        authDomain: "itog-m2.firebaseapp.com",
+        projectId: "itog-m2",
+        storageBucket: "itog-m2.firebasestorage.app",
+        messagingSenderId: "361912701275",
+        appId: "1:361912701275:web:0b81f11456a6bbe3f80a7e",
+        measurementId: "G-36Q4N6E353"
+    };
+    // -------------------------------------------------------------
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // ---------- ДВЕ КАРТЫ ----------
+    let mapPreview = L.map('mapPreview', { fadeAnimation: false }).setView([55.75, 37.61], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19
+    }).addTo(mapPreview);
+
+    let mapAll = L.map('mapAll', { fadeAnimation: false }).setView([55.75, 37.61], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19
+    }).addTo(mapAll);
+
+    let allTracksLayer = L.layerGroup().addTo(mapAll);
+    let highlightLayer = null; // для подсветки из ленты
+
+    function invalidateMapSize() {
+        setTimeout(() => {
+            mapPreview.invalidateSize();
+            mapAll.invalidateSize();
+        }, 100);
+    }
+    const resultBlock = document.getElementById('resultBlock');
+    new MutationObserver(m => { if (resultBlock.style.display !== 'none') invalidateMapSize(); })
+        .observe(resultBlock, { attributes: true });
+
+    let currentUser = null;
+    let currentTrackPolygon = null;
+    let currentTrackArea = 0;
+    let currentTrackDistance = 0; // длина в км
+    let trackLayer = null, polygonLayer = null;
+
+    const authPanel = document.getElementById('authPanel');
+    const authModal = document.getElementById('authModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const authEmail = document.getElementById('authEmail');
+    const authPassword = document.getElementById('authPassword');
+    const authActionBtn = document.getElementById('authActionBtn');
+    const switchAuthModeBtn = document.getElementById('switchAuthModeBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+    const authError = document.getElementById('authError');
+    const areaMain = document.getElementById('areaMain');
+    const areaDetails = document.getElementById('areaDetails');
+    const trackStatus = document.getElementById('trackStatus');
+    const saveTrackBtn = document.getElementById('saveTrackBtn');
+    const errorBlock = document.getElementById('errorBlock');
+    const leaderboardBody = document.getElementById('leaderboardBody');
+    const leaderboardTable = document.getElementById('leaderboardTable');
+    const leaderboardLoading = document.getElementById('leaderboardLoading');
+    const leaderboardNote = document.getElementById('leaderboardNote');
+    const eventsList = document.getElementById('eventsList');
+
+    let authMode = 'signin';
+
+    // ---------- Утилиты геометрии ----------
+    function createTurfPolygon(input) {
+        try {
+            if (!input) return null;
+            if (input.type === 'Polygon') return turf.polygon(input.coordinates);
+            if (input.type === 'MultiPolygon') return turf.multiPolygon(input.coordinates);
+            if (input.type === 'Feature' && input.geometry) return createTurfPolygon(input.geometry);
+            if (Array.isArray(input)) {
+                if (input.length === 0) return null;
+                if (Array.isArray(input[0]) && Array.isArray(input[0][0]) && typeof input[0][0][0] === 'number') {
+                    return turf.multiPolygon(input);
+                } else {
+                    return turf.polygon(input);
+                }
+            }
+            return null;
+        } catch (e) {
+            console.warn('createTurfPolygon error', e, input);
+            return null;
+        }
+    }
+
+    function sanitizeGeoJSONGeometry(geom) {
+        if (!geom) return null;
+        try {
+            if (geom.type === 'Feature' && geom.geometry) geom = geom.geometry;
+            if (geom.type === 'GeometryCollection') {
+                const polyGeom = geom.geometries.find(g => g.type === 'Polygon' || g.type === 'MultiPolygon');
+                if (!polyGeom) return null;
+                geom = polyGeom;
+            }
+            if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') return null;
+
+            function deepClean(arr) {
+                if (!Array.isArray(arr)) return null;
+                return arr.map(item => {
+                    if (Array.isArray(item)) {
+                        const cleaned = deepClean(item);
+                        return cleaned && cleaned.length ? cleaned : null;
+                    }
+                    if (typeof item === 'number') return item;
+                    if (item && typeof item === 'object') {
+                        if ('x' in item && 'y' in item) return [item.x, item.y];
+                        if ('lat' in item && 'lng' in item) return [item.lng, item.lat];
+                    }
+                    return null;
+                }).filter(v => v !== null);
+            }
+
+            let cleanedCoords = deepClean(geom.coordinates);
+            if (!cleanedCoords) return null;
+
+            if (geom.type === 'Polygon') {
+                const rings = cleanedCoords.filter(ring => Array.isArray(ring) && ring.length >= 4);
+                if (rings.length === 0) return null;
+                return { type: 'Polygon', coordinates: rings };
+            } else {
+                const polys = cleanedCoords.filter(poly => Array.isArray(poly) && poly.length > 0);
+                const validPolys = polys.map(poly => 
+                    poly.filter(ring => Array.isArray(ring) && ring.length >= 4)
+                ).filter(poly => poly.length > 0);
+                if (validPolys.length === 0) return null;
+                return { type: 'MultiPolygon', coordinates: validPolys };
+            }
+        } catch (e) {
+            console.warn('sanitizeGeoJSONGeometry error', e);
+            return null;
+        }
+    }
+
+    function userIdToColor(userId) {
+        let hash = 0;
+        for (let i = 0; i < userId.length; i++) hash = userId.charCodeAt(i) + ((hash << 5) - hash);
+        const r = (hash & 0xFF0000) >> 16;
+        const g = (hash & 0x00FF00) >> 8;
+        const b = hash & 0x0000FF;
+        return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    // ---------- Аутентификация ----------
+    function updateAuthUI() {
+        if (currentUser) {
+            authPanel.innerHTML = `<span class="user-info">👤 ${currentUser.email}</span>
+                <button class="btn btn-outline" id="signOutBtn">Выйти</button>`;
+            document.getElementById('signOutBtn').addEventListener('click', () => auth.signOut());
+            saveTrackBtn.disabled = false;
+            saveTrackBtn.textContent = '💾 Сохранить трек';
+        } else {
+            authPanel.innerHTML = `<button class="btn btn-outline" id="signInBtn">Войти</button>
+                <button class="btn btn-primary" id="signUpBtn">Регистрация</button>`;
+            document.getElementById('signInBtn').addEventListener('click', () => openAuthModal('signin'));
+            document.getElementById('signUpBtn').addEventListener('click', () => openAuthModal('signup'));
+            saveTrackBtn.disabled = true;
+            saveTrackBtn.textContent = '🔒 Войдите, чтобы сохранить';
+        }
+    }
+
+    function openAuthModal(mode) {
+        authMode = mode;
+        modalTitle.textContent = mode === 'signin' ? 'Вход' : 'Регистрация';
+        authActionBtn.textContent = mode === 'signin' ? 'Войти' : 'Зарегистрироваться';
+        switchAuthModeBtn.textContent = mode === 'signin' ? 'Нет аккаунта? Регистрация' : 'Есть аккаунт? Войти';
+        authEmail.value = authPassword.value = '';
+        authError.style.display = 'none';
+        authModal.style.display = 'flex';
+    }
+    function closeAuthModal() { authModal.style.display = 'none'; }
+
+    auth.onAuthStateChanged(user => {
+        currentUser = user;
+        updateAuthUI();
+        if (user) {
+            loadLeaderboard();
+            loadEvents();
+        } else {
+            leaderboardTable.style.display = 'none';
+            leaderboardLoading.style.display = 'block';
+            eventsList.innerHTML = 'Войдите, чтобы видеть события';
+        }
+    });
+
+    authActionBtn.addEventListener('click', async () => {
+        const email = authEmail.value.trim(), pass = authPassword.value;
+        if (!email || !pass) { authError.textContent = 'Заполните поля'; authError.style.display = 'block'; return; }
+        try {
+            if (authMode === 'signin') await auth.signInWithEmailAndPassword(email, pass);
+            else await auth.createUserWithEmailAndPassword(email, pass);
+            closeAuthModal();
+        } catch (err) { authError.textContent = err.message; authError.style.display = 'block'; }
+    });
+    switchAuthModeBtn.addEventListener('click', () => openAuthModal(authMode === 'signin' ? 'signup' : 'signin'));
+    closeModalBtn.addEventListener('click', closeAuthModal);
+    window.addEventListener('click', e => { if (e.target === authModal) closeAuthModal(); });
+
+    // ---------- Рендер всех треков (только контуры) ----------
+    function renderAllTracks() {
+        db.collection('tracks').get().then(snap => {
+            allTracksLayer.clearLayers();
+            snap.forEach(doc => {
+                const data = doc.data();
+                let polygonGeom = data.polygonString ? JSON.parse(data.polygonString) : data.polygon;
+                if (!polygonGeom) return;
+                const userId = data.userId;
+                const color = userIdToColor(userId);
+                try {
+                    const poly = createTurfPolygon(polygonGeom);
+                    if (!poly) return;
+                    const geom = poly.geometry;
+                    const addContour = (latlngs) => {
+                        if (latlngs.length >= 4) {
+                            L.polygon(latlngs, {
+                                color: color, weight: 3, fill: false, fillOpacity: 0
+                            }).addTo(allTracksLayer)
+                              .bindPopup(`${data.userEmail}<br>Площадь: ${(data.area/1_000_000).toFixed(3)} км²<br>Дистанция: ${(data.distance||0).toFixed(2)} км`);
+                        }
+                    };
+                    if (geom.type === 'Polygon') {
+                        geom.coordinates.forEach(ring => addContour(ring.map(p => [p[1], p[0]])));
+                    } else if (geom.type === 'MultiPolygon') {
+                        geom.coordinates.forEach(poly => poly.forEach(ring => addContour(ring.map(p => [p[1], p[0]]))));
+                    }
+                } catch (e) {
+                    console.warn('Ошибка отрисовки', doc.id, e);
+                }
+            });
+        });
+    }
+
+    db.collection('tracks').onSnapshot(() => { renderAllTracks(); loadLeaderboard(); });
+
+    // ---------- Показать трек на карте (из ленты) ----------
+    async function showTrackOnMap(trackId) {
+        try {
+            const doc = await db.collection('tracks').doc(trackId).get();
+            if (!doc.exists) { alert('Трек не найден'); return; }
+            const data = doc.data();
+            let polygonGeom = data.polygonString ? JSON.parse(data.polygonString) : data.polygon;
+            if (!polygonGeom) return;
+            const poly = createTurfPolygon(polygonGeom);
+            if (!poly) return;
+            
+            if (highlightLayer) mapAll.removeLayer(highlightLayer);
+            const geom = poly.geometry;
+            const latlngs = [];
+            if (geom.type === 'Polygon') {
+                geom.coordinates[0].forEach(p => latlngs.push([p[1], p[0]]));
+            } else {
+                geom.coordinates[0][0].forEach(p => latlngs.push([p[1], p[0]]));
+            }
+            highlightLayer = L.polygon(latlngs, { color: '#ff0000', weight: 6, fill: false }).addTo(mapAll)
+                .bindPopup(`${data.userEmail}<br>${(data.area/1_000_000).toFixed(3)} км²`).openPopup();
+            mapAll.fitBounds(L.latLngBounds(latlngs), { padding: [50, 50] });
+            setTimeout(() => { if (highlightLayer) mapAll.removeLayer(highlightLayer); highlightLayer = null; }, 10000);
+        } catch (err) {
+            console.error(err);
+            alert('Не удалось показать трек');
+        }
+    }
+
+    // ---------- Обработка GPX (с вычислением дистанции) ----------
+    function hideError() { errorBlock.style.display = 'none'; }
+    function showError(msg) { errorBlock.textContent = msg; errorBlock.style.display = 'block'; }
+    function clearPreviewLayers() {
+        if (trackLayer) mapPreview.removeLayer(trackLayer);
+        if (polygonLayer) mapPreview.removeLayer(polygonLayer);
+        trackLayer = polygonLayer = null;
+    }
+
+    function processGPX(file) {
+        hideError();
+        const reader = new FileReader();
+        reader.onload = e => {
+            try {
+                const xml = new DOMParser().parseFromString(e.target.result, "application/xml");
+                const points = [];
+                xml.querySelectorAll('trkpt, rtept').forEach(pt => {
+                    const lat = parseFloat(pt.getAttribute('lat')), lon = parseFloat(pt.getAttribute('lon'));
+                    if (!isNaN(lat) && !isNaN(lon)) points.push([lon, lat]);
+                });
+                if (points.length < 3) throw new Error('Минимум 3 точки');
+
+                const first = points[0], last = points[points.length-1];
+                const isClosed = (Math.abs(first[0]-last[0])<1e-5 && Math.abs(first[1]-last[1])<1e-5);
+                const polyCoords = isClosed ? points : points.concat([points[0]]);
+
+                // Расчёт дистанции (длина линии трека)
+                const line = turf.lineString(points);
+                const distanceKm = turf.length(line, { units: 'kilometers' });
+                currentTrackDistance = distanceKm;
+
+                let totalArea = 0;
+                let polygons = [];
+                try {
+                    const unkinked = turf.unkinkPolygon(turf.polygon([polyCoords]));
+                    unkinked.features.forEach(f => {
+                        const area = Math.abs(turf.area(f));
+                        if (area > 0.1) {
+                            totalArea += area;
+                            polygons.push(f.geometry.coordinates);
+                        }
+                    });
+                } catch {
+                    const simplePoly = turf.polygon([polyCoords]);
+                    const area = Math.abs(turf.area(simplePoly));
+                    if (area > 0.1) {
+                        totalArea = area;
+                        polygons = [simplePoly.geometry.coordinates];
+                    }
+                }
+
+                if (totalArea <= 0.1) throw new Error('Площадь слишком мала');
+                currentTrackArea = totalArea;
+                if (polygons.length === 0) throw new Error('Нет валидных полигонов');
+                
+                const sanitized = sanitizeGeoJSONGeometry(
+                    polygons.length === 1 ? { type: 'Polygon', coordinates: polygons[0] } : { type: 'MultiPolygon', coordinates: polygons }
+                );
+                if (!sanitized) throw new Error('Не удалось очистить геометрию');
+                currentTrackPolygon = sanitized;
+
+                const km2 = totalArea / 1_000_000;
+                areaMain.textContent = km2.toFixed(3) + ' км²';
+                areaDetails.textContent = `${km2.toFixed(6)} км² · ${distanceKm.toFixed(2)} км`;
+                trackStatus.textContent = isClosed ? '✅ Замкнут' : '⚠️ Автозамкнут';
+                resultBlock.style.display = 'block';
+
+                clearPreviewLayers();
+                const latlngs = points.map(p => [p[1], p[0]]);
+                trackLayer = L.polyline(latlngs, {color: '#2563eb', weight: 4}).addTo(mapPreview);
+                
+                const drawPoly = createTurfPolygon(currentTrackPolygon);
+                if (drawPoly) {
+                    const geom = drawPoly.geometry;
+                    if (geom.type === 'Polygon') {
+                        geom.coordinates[0].forEach(ring => {
+                            const latlngs = ring.map(p => [p[1], p[0]]);
+                            if (latlngs.length >= 4) {
+                                const layer = L.polygon(latlngs, {
+                                    color: '#e67e22', fillColor: '#f39c12', fillOpacity: 0.6, fill: true
+                                }).addTo(mapPreview);
+                                if (!polygonLayer) polygonLayer = layer;
+                            }
+                        });
+                    } else {
+                        geom.coordinates.forEach(poly => {
+                            poly[0].forEach(ring => {
+                                const latlngs = ring.map(p => [p[1], p[0]]);
+                                if (latlngs.length >= 4) {
+                                    const layer = L.polygon(latlngs, {
+                                        color: '#e67e22', fillColor: '#f39c12', fillOpacity: 0.6, fill: true
+                                    }).addTo(mapPreview);
+                                    if (!polygonLayer) polygonLayer = layer;
+                                }
+                            });
+                        });
+                    }
+                }
+
+                mapPreview.fitBounds(L.latLngBounds(latlngs), {padding: [20,20]});
+                invalidateMapSize();
+            } catch (err) {
+                showError(err.message);
+                resultBlock.style.display = 'none';
+            }
+        };
+        reader.readAsText(file);
+    }
+
+    // Drag & Drop
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    ['dragenter','dragover','dragleave','drop'].forEach(ev => dropZone.addEventListener(ev, e => e.preventDefault()));
+    dropZone.addEventListener('dragover', () => dropZone.classList.add('dragover'));
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => {
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files[0]) processGPX(e.dataTransfer.files[0]);
+    });
+    dropZone.addEventListener('click', e => { if (e.target.tagName !== 'BUTTON') fileInput.click(); });
+    fileInput.addEventListener('change', e => {
+        if (fileInput.files[0]) processGPX(fileInput.files[0]);
+        fileInput.value = '';
+    });
+
+    // ---------- Сохранение трека (с дистанцией) ----------
+    saveTrackBtn.addEventListener('click', async () => {
+        if (!currentUser || !currentTrackPolygon) return;
+        saveTrackBtn.disabled = true;
+        saveTrackBtn.textContent = '⏳ Сохраняем...';
+        try {
+            const cleanGeom = sanitizeGeoJSONGeometry(currentTrackPolygon);
+            if (!cleanGeom) throw new Error('Некорректная геометрия');
+            const docRef = await db.collection('tracks').add({
+                userId: currentUser.uid,
+                userEmail: currentUser.email,
+                polygonString: JSON.stringify(cleanGeom),
+                area: currentTrackArea,
+                distance: currentTrackDistance,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            await db.collection('events').add({
+                userEmail: currentUser.email,
+                area: currentTrackArea,
+                distance: currentTrackDistance,
+                trackId: docRef.id,
+                timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+                message: `${currentUser.email} добавил ${(currentTrackArea/1_000_000).toFixed(3)} км² / ${currentTrackDistance.toFixed(2)} км`
+            });
+            saveTrackBtn.textContent = '✅ Сохранено!';
+            setTimeout(() => { if (currentUser) saveTrackBtn.textContent = '💾 Сохранить трек'; saveTrackBtn.disabled = false; }, 2000);
+            currentTrackPolygon = null; currentTrackArea = 0; currentTrackDistance = 0;
+            renderAllTracks();
+        } catch (err) {
+            console.error(err);
+            showError('Ошибка сохранения: ' + err.message);
+            saveTrackBtn.disabled = false;
+            saveTrackBtn.textContent = '💾 Сохранить трек';
+        }
+    });
+
+    // ---------- Лидеры (с суммой дистанций) ----------
+    async function loadLeaderboard() {
+        leaderboardLoading.style.display = 'block';
+        leaderboardTable.style.display = 'none';
+        try {
+            const snap = await db.collection('tracks').get();
+            const stats = {};
+            snap.forEach(doc => {
+                const d = doc.data();
+                if (!d.userId) return;
+                if (!stats[d.userId]) stats[d.userId] = { email: d.userEmail, area: 0, distance: 0, count: 0 };
+                stats[d.userId].area += d.area || 0;
+                stats[d.userId].distance += d.distance || 0;
+                stats[d.userId].count++;
+            });
+            const sorted = Object.values(stats).sort((a,b) => b.area - a.area);
+            leaderboardBody.innerHTML = '';
+            if (sorted.length) {
+                sorted.forEach((s, i) => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td><span style="font-weight:500;">${i+1}. ${s.email.split('@')[0]}</span></td>
+                        <td>${(s.area/1_000_000).toFixed(3)}</td>
+                        <td>${s.distance.toFixed(2)}</td>
+                        <td>${s.count}</td>`;
+                    leaderboardBody.appendChild(tr);
+                });
+            } else {
+                leaderboardBody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">Нет треков</td></tr>';
+            }
+            leaderboardTable.style.display = 'table';
+            leaderboardLoading.style.display = 'none';
+            leaderboardNote.textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
+        } catch (err) {
+            leaderboardLoading.textContent = 'Ошибка';
+        }
+    }
+
+    // ---------- Лента событий (с кнопкой "На карте") ----------
+    function loadEvents() {
+        db.collection('events').orderBy('timestamp', 'desc').limit(30).onSnapshot(snap => {
+            let html = '';
+            if (snap.empty) html = 'Пока событий нет';
+            else {
+                snap.forEach(doc => {
+                    const data = doc.data();
+                    const time = data.timestamp?.toDate ? data.timestamp.toDate().toLocaleTimeString() : '';
+                    const trackId = data.trackId || '';
+                    html += `<div class="event-item">
+                        <div style="flex:1;">${data.message} <span class="event-time">${time}</span></div>
+                        ${trackId ? `<button class="btn-small" data-track-id="${trackId}">📍 На карте</button>` : ''}
+                    </div>`;
+                });
+            }
+            eventsList.innerHTML = html;
+            document.querySelectorAll('[data-track-id]').forEach(btn => {
+                btn.addEventListener('click', e => showTrackOnMap(e.target.dataset.trackId));
+            });
+        });
+    }
+
+    // Старт
+    updateAuthUI();
+    renderAllTracks();
+    loadLeaderboard();
+    loadEvents();
+</script>
+</body>
+</html>
